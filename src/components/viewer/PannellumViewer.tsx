@@ -371,22 +371,43 @@ export function PannellumViewer({
           animation: fhRespira 3.4s ease-in-out infinite;
           pointer-events: none;
         }
-        /* Aro dorado fino con un destello de luz que lo recorre */
+        /* Aro dorado EN MOVIMIENTO (llama la atención sin perder elegancia):
+           - una estela de luz que lo recorre (::before)
+           - una onda dorada que sale y se desvanece (::after)
+           - un latido suave del aro */
         .foco-hotspot .fh-aro {
           position: absolute;
           inset: 9px;
           border-radius: 50%;
-          background: conic-gradient(from 0deg,
-            var(--fh-color) 0deg,
-            #fff8e1 40deg,
-            var(--fh-color) 80deg,
-            color-mix(in srgb, var(--fh-color) 55%, transparent) 200deg,
-            var(--fh-color) 360deg);
-          -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.6px), #000 calc(100% - 1.2px));
-          mask: radial-gradient(farthest-side, transparent calc(100% - 1.6px), #000 calc(100% - 1.2px));
-          animation: fhGira 7s linear infinite;
-          filter: drop-shadow(0 0 4px color-mix(in srgb, var(--fh-color) 70%, transparent));
+          border: 1.5px solid color-mix(in srgb, var(--fh-color) 55%, transparent);
+          animation: fhLatido 2.4s ease-in-out infinite;
           pointer-events: none;
+        }
+        .foco-hotspot .fh-aro::before {
+          content: '';
+          position: absolute;
+          inset: -2px;
+          border-radius: 50%;
+          background: conic-gradient(from 0deg,
+            transparent 0deg,
+            transparent 140deg,
+            color-mix(in srgb, var(--fh-color) 55%, transparent) 220deg,
+            var(--fh-color) 300deg,
+            #fffbea 342deg,
+            transparent 360deg);
+          -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+          filter: drop-shadow(0 0 5px var(--fh-color));
+          animation: fhGira 2.6s linear infinite;
+        }
+        .foco-hotspot .fh-aro::after {
+          content: '';
+          position: absolute;
+          inset: -1.5px;
+          border-radius: 50%;
+          border: 1.5px solid var(--fh-color);
+          box-shadow: 0 0 10px color-mix(in srgb, var(--fh-color) 60%, transparent);
+          animation: fhOnda 2.4s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
         }
         /* Centro de vidrio esmerilado con borde fino y brillo interior */
         .foco-hotspot .fh-boton {
@@ -458,15 +479,23 @@ export function PannellumViewer({
             color: #141414;
           }
           .pnlm-hotspot-base.foco-hotspot:hover .fh-boton svg { filter: none; }
-          .pnlm-hotspot-base.foco-hotspot:hover .fh-aro { animation-duration: 2.2s; }
+          .pnlm-hotspot-base.foco-hotspot:hover .fh-aro::before { animation-duration: 1.2s; }
         }
         @keyframes fhGira { to { transform: rotate(360deg); } }
+        @keyframes fhOnda {
+          0% { transform: scale(1); opacity: 0.9; }
+          75%, 100% { transform: scale(1.85); opacity: 0; }
+        }
+        @keyframes fhLatido {
+          0%, 100% { transform: scale(1); }
+          50% { transform: scale(1.06); }
+        }
         @keyframes fhRespira {
           0%, 100% { transform: scale(0.82); opacity: 0.55; }
           50% { transform: scale(1.08); opacity: 1; }
         }
         @media (prefers-reduced-motion: reduce) {
-          .foco-hotspot .fh-aro, .foco-hotspot .fh-halo { animation: none; }
+          .foco-hotspot .fh-aro, .foco-hotspot .fh-aro::before, .foco-hotspot .fh-aro::after, .foco-hotspot .fh-halo { animation: none; }
         }
 
         /* Cursor "agarrar" sobre la panorámica */
