@@ -174,21 +174,23 @@ export function PannellumViewer({
             // rebote; en celular el efecto "hover" se comía el toque.)
             const isInfo = h.kind === 'info';
             const isUrl = h.kind === 'url';
-            const color = isInfo ? '#60a5fa' : isUrl ? '#4ade80' : brandColor;
+            const color = brandColor;
             const icono = isInfo
-              ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v6"/><path d="M12 7.2h.01"/></svg>'
+              ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10.5v6.5"/><circle cx="12" cy="7" r="0.9" fill="currentColor" stroke="none"/></svg>'
               : isUrl
-                ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'
-                : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="M6 11.5 12 5.5l6 6"/></svg>';
+                ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16 16 8"/><path d="M9.5 8H16v6.5"/></svg>'
+                : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 14.5 5-5 5 5"/></svg>';
             const texto =
               h.kind === 'navigation' && h.target_title ? h.target_title : h.label;
             hotspotDiv.setAttribute('role', 'button');
             hotspotDiv.setAttribute('aria-label', texto ? (h.kind === 'navigation' ? 'Ir a ' : '') + texto : 'Punto de interés');
             hotspotDiv.innerHTML =
               '<div class="fh" style="--fh-color:' + color + '">' +
-              '<span class="fh-anillo"></span>' +
+              '<span class="fh-sombra"></span>' +
+              '<span class="fh-halo"></span>' +
+              '<span class="fh-aro"></span>' +
               '<span class="fh-boton">' + icono + '</span>' +
-              (texto ? '<span class="fh-etiqueta">' + escapeHtml(texto) + '</span>' : '') +
+              (texto ? '<span class="fh-etiqueta"><i></i>' + escapeHtml(texto) + '</span>' : '') +
               '</div>';
 
             // TOQUE ROBUSTO en celular: no dependemos solo del "click" de
@@ -324,13 +326,13 @@ export function PannellumViewer({
           display: none !important;
         }
 
-        /* ====== Hotspots (diseño sobrio) ======
-           Pannellum posiciona .pnlm-hotspot con transform: aquí NO se toca. */
+        /* ====== Hotspots — acabado "joya" (inmobiliaria de lujo) ======
+           Pannellum posiciona .pnlm-hotspot-base con transform: aquí NO se toca. */
         .pnlm-hotspot-base.foco-hotspot {
-          width: 64px !important;
-          height: 64px !important;
-          margin-left: -32px !important;
-          margin-top: -32px !important;
+          width: 72px !important;
+          height: 72px !important;
+          margin-left: -36px !important;
+          margin-top: -36px !important;
           background: transparent !important;
           border: none !important;
           cursor: pointer !important;
@@ -342,76 +344,129 @@ export function PannellumViewer({
         }
         .foco-hotspot .fh {
           position: relative;
-          width: 64px;
-          height: 64px;
+          width: 72px;
+          height: 72px;
           display: flex;
           align-items: center;
           justify-content: center;
         }
-        /* Pulso suave del color de marca (invita a tocar sin "ruido") */
-        .foco-hotspot .fh-anillo {
+        /* Sombra elíptica: "asienta" el punto en el espacio */
+        .foco-hotspot .fh-sombra {
           position: absolute;
-          inset: 10px;
+          left: 50%;
+          top: 60px;
+          width: 36px;
+          height: 9px;
+          transform: translateX(-50%);
           border-radius: 50%;
-          border: 2px solid var(--fh-color);
-          animation: fhPulso 2.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+          background: radial-gradient(closest-side, rgba(0, 0, 0, 0.5), transparent);
           pointer-events: none;
         }
+        /* Halo que respira, muy tenue */
+        .foco-hotspot .fh-halo {
+          position: absolute;
+          inset: 2px;
+          border-radius: 50%;
+          background: radial-gradient(closest-side, color-mix(in srgb, var(--fh-color) 38%, transparent), transparent);
+          animation: fhRespira 3.4s ease-in-out infinite;
+          pointer-events: none;
+        }
+        /* Aro dorado fino con un destello de luz que lo recorre */
+        .foco-hotspot .fh-aro {
+          position: absolute;
+          inset: 9px;
+          border-radius: 50%;
+          background: conic-gradient(from 0deg,
+            var(--fh-color) 0deg,
+            #fff8e1 40deg,
+            var(--fh-color) 80deg,
+            color-mix(in srgb, var(--fh-color) 55%, transparent) 200deg,
+            var(--fh-color) 360deg);
+          -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.6px), #000 calc(100% - 1.2px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 1.6px), #000 calc(100% - 1.2px));
+          animation: fhGira 7s linear infinite;
+          filter: drop-shadow(0 0 4px color-mix(in srgb, var(--fh-color) 70%, transparent));
+          pointer-events: none;
+        }
+        /* Centro de vidrio esmerilado con borde fino y brillo interior */
         .foco-hotspot .fh-boton {
           position: relative;
-          width: 44px;
-          height: 44px;
+          width: 40px;
+          height: 40px;
           border-radius: 50%;
           display: flex;
           align-items: center;
           justify-content: center;
           color: #fff;
-          background: rgba(16, 16, 16, 0.5);
-          -webkit-backdrop-filter: blur(8px);
-          backdrop-filter: blur(8px);
-          border: 2px solid rgba(255, 255, 255, 0.95);
-          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(0, 0, 0, 0.15);
-          transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+          background:
+            radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 56%),
+            linear-gradient(160deg, rgba(34, 30, 24, 0.82), rgba(8, 8, 8, 0.82));
+          -webkit-backdrop-filter: blur(10px) saturate(150%);
+          backdrop-filter: blur(10px) saturate(150%);
+          border: 1px solid rgba(255, 255, 255, 0.42);
+          box-shadow:
+            0 10px 24px rgba(0, 0, 0, 0.45),
+            inset 0 1px 0 rgba(255, 255, 255, 0.3),
+            inset 0 0 0 3px rgba(212, 175, 55, 0.12);
+          transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), color 0.3s ease;
         }
-        .foco-hotspot .fh-boton svg { width: 21px; height: 21px; }
+        .foco-hotspot .fh-boton svg {
+          width: 22px;
+          height: 22px;
+          filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+        }
+        /* Nombre del destino en Cinzel, versalitas espaciadas, punto dorado */
         .foco-hotspot .fh-etiqueta {
           position: absolute;
-          top: 60px;
+          top: 74px;
           left: 50%;
           transform: translateX(-50%);
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
           white-space: nowrap;
-          max-width: 200px;
+          max-width: 220px;
           overflow: hidden;
           text-overflow: ellipsis;
-          padding: 5px 12px;
+          padding: 6px 13px 6px 11px;
           border-radius: 999px;
-          background: rgba(12, 12, 12, 0.78);
-          -webkit-backdrop-filter: blur(8px);
-          backdrop-filter: blur(8px);
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          color: #fff;
-          font: 600 12px/1.25 Inter, system-ui, sans-serif;
-          letter-spacing: 0.2px;
-          box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+          background: linear-gradient(180deg, rgba(20, 20, 20, 0.74), rgba(8, 8, 8, 0.74));
+          -webkit-backdrop-filter: blur(10px);
+          backdrop-filter: blur(10px);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+          color: #f7f3ea;
+          font: 600 10.5px/1.2 Cinzel, Georgia, serif;
+          letter-spacing: 0.16em;
+          text-transform: uppercase;
           pointer-events: none;
         }
+        .foco-hotspot .fh-etiqueta i {
+          width: 5px;
+          height: 5px;
+          flex: none;
+          border-radius: 50%;
+          background: var(--fh-color);
+          box-shadow: 0 0 6px var(--fh-color);
+        }
         .foco-hotspot:active .fh-boton { transform: scale(0.92); }
-        /* Efecto al pasar el mouse SOLO en equipos con mouse (en celular el
-           "hover" se quedaba pegado y se comía el toque). */
+        /* Al pasar el mouse (solo equipos con mouse): el centro se llena de dorado */
         @media (hover: hover) and (pointer: fine) {
           .pnlm-hotspot-base.foco-hotspot:hover .fh-boton {
-            transform: scale(1.1);
-            background: var(--fh-color);
-            border-color: var(--fh-color);
-            color: #111;
+            transform: scale(1.08);
+            background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 60%), var(--fh-color);
+            color: #141414;
           }
+          .pnlm-hotspot-base.foco-hotspot:hover .fh-boton svg { filter: none; }
+          .pnlm-hotspot-base.foco-hotspot:hover .fh-aro { animation-duration: 2.2s; }
         }
-        @keyframes fhPulso {
-          0% { transform: scale(0.92); opacity: 0.85; }
-          100% { transform: scale(1.75); opacity: 0; }
+        @keyframes fhGira { to { transform: rotate(360deg); } }
+        @keyframes fhRespira {
+          0%, 100% { transform: scale(0.82); opacity: 0.55; }
+          50% { transform: scale(1.08); opacity: 1; }
         }
         @media (prefers-reduced-motion: reduce) {
-          .foco-hotspot .fh-anillo { animation: none; opacity: 0.5; }
+          .foco-hotspot .fh-aro, .foco-hotspot .fh-halo { animation: none; }
         }
 
         /* Cursor "agarrar" sobre la panorámica */
