@@ -991,7 +991,9 @@ export function TourViewer({
       )}
 
       {/* Galería inferior de miniaturas (oculta en modo embed) */}
-      {!isEmbed && scenes.length > 1 && (
+      {/* También dentro de la galería (embed): antes se ocultaba y, si el toque
+          sobre los círculos fallaba, el cliente quedaba atrapado en la 1.ª escena. */}
+      {scenes.length > 1 && (
         <div className="z-10 border-t border-white/10 bg-black/80 backdrop-blur">
           <div
             className="flex gap-2 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] sm:px-4 sm:py-3 [&::-webkit-scrollbar]:hidden"

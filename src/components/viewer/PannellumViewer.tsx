@@ -108,6 +108,24 @@ export function PannellumViewer({
         viewerRef.current?.destroy?.();
       } catch {}
 
+      // Abre un hotspot una sola vez aunque lleguen el toque y el click juntos.
+      let ultimoDisparo = 0;
+      const activarHotspot = (h: ViewerHotspot) => {
+        if (Date.now() - ultimoDisparo < 900) return;
+        ultimoDisparo = Date.now();
+        // Info y URL no necesitan zoom ni cambio de escena.
+        if (h.kind === 'info' || h.kind === 'url') {
+          onHotspotClick(h);
+          return;
+        }
+        // Navegación: acercamiento suave hacia el punto + cambio de escena.
+        try {
+          viewerRef.current?.lookAt?.(h.pitch, h.yaw, 40, 500);
+        } catch {}
+        setTimeout(() => setState('loading'), 380);
+        setTimeout(() => onHotspotClick(h), 480);
+      };
+
       const viewer = window.pannellum.viewer(containerRef.current, {
         type: 'equirectangular',
         panorama: imageUrl,
@@ -150,127 +168,61 @@ export function PannellumViewer({
           // garantiza visibilidad sin depender del CSS class.
           createTooltipFunc: (hotspotDiv: HTMLElement) => {
             hotspotDiv.classList.add('foco-hotspot');
-            // Cada tipo de hotspot tiene su color + icono SVG.
+            // Diseño sobrio tipo Street View / Matterport: anillo blanco sobre
+            // vidrio oscuro + un solo ícono + pulso suave del color de marca.
+            // (Antes: portal con la panorámica de destino de fondo + destellos +
+            // rebote; en celular el efecto "hover" se comía el toque.)
             const isInfo = h.kind === 'info';
             const isUrl = h.kind === 'url';
-            const ringColor = isInfo
-              ? '#3b82f6'
+            const color = isInfo ? '#60a5fa' : isUrl ? '#4ade80' : brandColor;
+            const icono = isInfo
+              ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v6"/><path d="M12 7.2h.01"/></svg>'
               : isUrl
-              ? '#22c55e'
-              : brandColor;
-            const iconSvg = isInfo
-              ? `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1a1a1a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="12" y1="16" x2="12" y2="12"/>
-                  <line x1="12" y1="8" x2="12.01" y2="8"/>
-                </svg>`
-              : isUrl
-              ? `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1a1a1a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>`
-              : (() => {
-                  // Si hay preview portal, el icono va blanco sobre el fondo oscuro.
-                  const stroke = h.kind === 'navigation' && h.target_image_url
-                    ? '#fff'
-                    : '#1a1a1a';
-                  return `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 11.5V6a2 2 0 0 1 4 0v4"/>
-                    <path d="M13 10V4a2 2 0 0 1 4 0v6"/>
-                    <path d="M17 10v-3a2 2 0 0 1 4 0v10a7 7 0 0 1-7 7H10c-1.4 0-2.78-.6-3.71-1.6L3.5 18.5a2 2 0 0 1 2.7-2.96L9 18"/>
-                  </svg>`;
-                })();
-            // Preview "portal" para hotspots de navegación: muestra la
-            // escena destino como fondo del círculo, revelado al hover.
-            const hasPreview = h.kind === 'navigation' && h.target_image_url;
-            const previewBg = hasPreview
-              ? `background-image: url('${h.target_image_url}'); background-size: cover; background-position: center;`
-              : 'background: rgba(255,255,255,0.95);';
+                ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'
+                : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="M6 11.5 12 5.5l6 6"/></svg>';
+            const texto =
+              h.kind === 'navigation' && h.target_title ? h.target_title : h.label;
+            hotspotDiv.setAttribute('role', 'button');
+            hotspotDiv.setAttribute('aria-label', texto ? (h.kind === 'navigation' ? 'Ir a ' : '') + texto : 'Punto de interés');
+            hotspotDiv.innerHTML =
+              '<div class="fh" style="--fh-color:' + color + '">' +
+              '<span class="fh-anillo"></span>' +
+              '<span class="fh-boton">' + icono + '</span>' +
+              (texto ? '<span class="fh-etiqueta">' + escapeHtml(texto) + '</span>' : '') +
+              '</div>';
 
-            hotspotDiv.innerHTML = `
-              <div class="foco-hotspot-inner ${hasPreview ? 'foco-hotspot-portal' : ''}" style="
-                width: 48px;
-                height: 48px;
-                margin-left: -24px;
-                margin-top: -24px;
-                border-radius: 50%;
-                ${previewBg}
-                border: 2px solid ${ringColor};
-                box-shadow:
-                  0 3px 10px rgba(0,0,0,0.5),
-                  0 0 18px ${ringColor}70;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                cursor: pointer;
-                position: relative;
-                animation: foco-hotspot-bob 3.6s ease-in-out infinite;
-                overflow: hidden;
-                transition: width 0.3s ease, height 0.3s ease, margin 0.3s ease;
-              ">
-                <div class="foco-hotspot-icon" style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  width: 100%;
-                  height: 100%;
-                  ${hasPreview ? 'background: rgba(0,0,0,0.35); backdrop-filter: blur(1px);' : ''}
-                  transition: opacity 0.3s ease;
-                ">
-                  ${iconSvg}
-                </div>
-              </div>
-              <!-- Destellos de luz alrededor del hotspot -->
-              <span class="foco-sparkle foco-sparkle-1"></span>
-              <span class="foco-sparkle foco-sparkle-2"></span>
-              <span class="foco-sparkle foco-sparkle-3"></span>
-              <span class="foco-sparkle foco-sparkle-4"></span>
-              ${
-                // Prioridad: nombre de la escena destino > etiqueta manual.
-                // Si es info hotspot, usa la etiqueta del usuario.
-                (() => {
-                  const text =
-                    h.kind === 'navigation' && h.target_title
-                      ? h.target_title
-                      : h.label;
-                  if (!text) return '';
-                  const arrow = h.kind === 'navigation' ? ' →' : '';
-                  return `<div class="foco-hotspot-label" style="
-                      position: absolute;
-                      top: 34px;
-                      left: 50%;
-                      transform: translateX(-50%);
-                      background: linear-gradient(135deg, rgba(0,0,0,0.92), rgba(0,0,0,0.78));
-                      color: #fff;
-                      padding: 4px 11px;
-                      border-radius: 999px;
-                      font-size: 11px;
-                      font-weight: 600;
-                      letter-spacing: 0.3px;
-                      white-space: nowrap;
-                      pointer-events: none;
-                      border: 1.5px solid ${ringColor};
-                      box-shadow: 0 3px 10px rgba(0,0,0,0.5), 0 0 12px ${ringColor}60;
-                      text-shadow: 0 1px 2px rgba(0,0,0,0.8);
-                      animation: foco-label-bounce 2.4s ease-in-out infinite;
-                    ">${escapeHtml(text)}${arrow}</div>`;
-                })()
-              }
-            `;
+            // TOQUE ROBUSTO en celular: no dependemos solo del "click" de
+            // Pannellum (en algunos teléfonos el visor se lo queda para girar la
+            // vista y el toque no hacía nada → solo se veía la 1.ª escena).
+            // Un toque corto y quieto sobre el círculo = abrir.
+            // Se escuchan los eventos TÁCTILES (touchend siempre llega al
+            // elemento tocado, aunque el visor capture el dedo para girar) y,
+            // de respaldo, los de puntero.
+            let x0 = 0, y0 = 0, t0 = 0;
+            const empieza = (x: number, y: number) => { x0 = x; y0 = y; t0 = Date.now(); };
+            const termina = (x: number, y: number, e: Event) => {
+              if (!t0 || Math.hypot(x - x0, y - y0) > 12 || Date.now() - t0 > 700) return;
+              t0 = 0;
+              e.preventDefault();
+              e.stopPropagation();
+              activarHotspot(h);
+            };
+            hotspotDiv.addEventListener('touchstart', (e: TouchEvent) => {
+              const t = e.changedTouches[0];
+              if (t) empieza(t.clientX, t.clientY);
+            }, { passive: true });
+            hotspotDiv.addEventListener('touchend', (e: TouchEvent) => {
+              const t = e.changedTouches[0];
+              if (t) termina(t.clientX, t.clientY, e);
+            });
+            hotspotDiv.addEventListener('pointerdown', (e: PointerEvent) => {
+              if (e.pointerType !== 'mouse') empieza(e.clientX, e.clientY);
+            });
+            hotspotDiv.addEventListener('pointerup', (e: PointerEvent) => {
+              if (e.pointerType !== 'mouse') termina(e.clientX, e.clientY, e);
+            });
           },
-          clickHandlerFunc: () => {
-            // Info y URL no necesitan zoom ni cambio de escena.
-            if (h.kind === 'info' || h.kind === 'url') {
-              onHotspotClick(h);
-              return;
-            }
-            // Navegación: zoom-in cinematográfico + cambio de escena.
-            try {
-              viewerRef.current?.lookAt?.(h.pitch, h.yaw, 30, 600);
-            } catch {}
-            setTimeout(() => setState('loading'), 500);
-            setTimeout(() => onHotspotClick(h), 650);
-          },
+          clickHandlerFunc: () => activarHotspot(h),
         })),
         crossOrigin: 'anonymous',
       });
@@ -372,141 +324,97 @@ export function PannellumViewer({
           display: none !important;
         }
 
-        /* ====== Hotspot flotante con cambio de color ====== */
-        /* Usamos un wrapper interno (::before) animado y un ::after
-           con la flecha. Animamos transform en ::before sin tocar
-           el transform del wrapper Pannellum (que lo usa para
-           posicionar el hotspot en 2D según pitch/yaw). */
-
-        .pnlm-hotspot.foco-hotspot {
-          width: 80px !important;
-          height: 80px !important;
-          margin-left: -40px !important;
-          margin-top: -40px !important;
+        /* ====== Hotspots (diseño sobrio) ======
+           Pannellum posiciona .pnlm-hotspot con transform: aquí NO se toca. */
+        .pnlm-hotspot-base.foco-hotspot {
+          width: 64px !important;
+          height: 64px !important;
+          margin-left: -32px !important;
+          margin-top: -32px !important;
           background: transparent !important;
           border: none !important;
           cursor: pointer !important;
-          display: flex !important;
-          align-items: center !important;
-          justify-content: center !important;
           visibility: visible !important;
           opacity: 1 !important;
           pointer-events: auto !important;
-          /* Sin transform aquí — pannellum lo usa para posicionar */
+          -webkit-tap-highlight-color: transparent;
+          touch-action: manipulation;
         }
-
-        /* Halo dorado expansivo (más sutil, solo el destello básico).
-           Va detrás de todo. */
-        .pnlm-hotspot.foco-hotspot::before {
-          content: '';
-          position: absolute;
-          left: 50%;
-          top: 50%;
-          width: 48px;
-          height: 48px;
-          margin-left: -24px;
-          margin-top: -24px;
-          border-radius: 50%;
-          background: radial-gradient(circle,
-            rgba(212, 175, 55, 0.4) 0%,
-            rgba(212, 175, 55, 0.1) 60%,
-            transparent 75%);
-          animation: foco-hotspot-halo 2.2s ease-out infinite;
-          pointer-events: none;
-          z-index: 0;
-        }
-
-        /* Inner del hotspot (renderizado por createTooltipFunc):
-           se sienta encima del halo. */
-        .pnlm-hotspot.foco-hotspot .foco-hotspot-inner {
+        .foco-hotspot .fh {
           position: relative;
-          z-index: 2;
+          width: 64px;
+          height: 64px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
         }
-
-        /* DESTELLOS DE LUZ (sparkles) — estrellas de 4 puntas que
-           aparecen/desaparecen alrededor del hotspot con delays distintos. */
-        .foco-sparkle {
+        /* Pulso suave del color de marca (invita a tocar sin "ruido") */
+        .foco-hotspot .fh-anillo {
           position: absolute;
-          width: 14px;
-          height: 14px;
+          inset: 10px;
+          border-radius: 50%;
+          border: 2px solid var(--fh-color);
+          animation: fhPulso 2.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
           pointer-events: none;
-          z-index: 3;
-          opacity: 0;
-          animation: foco-sparkle-twinkle 2.4s ease-in-out infinite;
         }
-        .foco-sparkle::before,
-        .foco-sparkle::after {
-          content: '';
+        .foco-hotspot .fh-boton {
+          position: relative;
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #fff;
+          background: rgba(16, 16, 16, 0.5);
+          -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px);
+          border: 2px solid rgba(255, 255, 255, 0.95);
+          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+          transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+        }
+        .foco-hotspot .fh-boton svg { width: 21px; height: 21px; }
+        .foco-hotspot .fh-etiqueta {
           position: absolute;
-          background: linear-gradient(transparent, #fff, transparent);
-          box-shadow: 0 0 6px #fff, 0 0 10px rgba(212, 175, 55, 0.9);
-        }
-        /* Línea vertical de la estrella */
-        .foco-sparkle::before {
+          top: 60px;
           left: 50%;
-          top: 0;
-          bottom: 0;
-          width: 2px;
-          margin-left: -1px;
-          background: linear-gradient(transparent, #fff 40%, #fff 60%, transparent);
+          transform: translateX(-50%);
+          white-space: nowrap;
+          max-width: 200px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          padding: 5px 12px;
+          border-radius: 999px;
+          background: rgba(12, 12, 12, 0.78);
+          -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          color: #fff;
+          font: 600 12px/1.25 Inter, system-ui, sans-serif;
+          letter-spacing: 0.2px;
+          box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+          pointer-events: none;
         }
-        /* Línea horizontal de la estrella */
-        .foco-sparkle::after {
-          top: 50%;
-          left: 0;
-          right: 0;
-          height: 2px;
-          margin-top: -1px;
-          background: linear-gradient(90deg, transparent, #fff 40%, #fff 60%, transparent);
-        }
-        /* 4 sparkles en posiciones distintas con timing escalonado */
-        .foco-sparkle-1 { top: -2px; right: 8px; animation-delay: 0s; }
-        .foco-sparkle-2 { top: 18px; right: -4px; animation-delay: 0.5s; }
-        .foco-sparkle-3 { bottom: 8px; left: -4px; animation-delay: 1s; }
-        .foco-sparkle-4 { top: 4px; left: 6px; animation-delay: 1.6s; width: 10px; height: 10px; }
-
-        /* Twinkle: aparece-rota-desaparece */
-        @keyframes foco-sparkle-twinkle {
-          0%, 70%, 100% {
-            opacity: 0;
-            transform: scale(0.3) rotate(0deg);
-          }
-          20% {
-            opacity: 1;
-            transform: scale(1.1) rotate(45deg);
-          }
-          40% {
-            opacity: 0.9;
-            transform: scale(1) rotate(90deg);
+        .foco-hotspot:active .fh-boton { transform: scale(0.92); }
+        /* Efecto al pasar el mouse SOLO en equipos con mouse (en celular el
+           "hover" se quedaba pegado y se comía el toque). */
+        @media (hover: hover) and (pointer: fine) {
+          .pnlm-hotspot-base.foco-hotspot:hover .fh-boton {
+            transform: scale(1.1);
+            background: var(--fh-color);
+            border-color: var(--fh-color);
+            color: #111;
           }
         }
-
-        /* Halo simple: aparece y se desvanece */
-        @keyframes foco-hotspot-halo {
-          0% { transform: scale(0.8); opacity: 0.9; }
-          70% { transform: scale(1.5); opacity: 0.15; }
-          100% { transform: scale(1.7); opacity: 0; }
+        @keyframes fhPulso {
+          0% { transform: scale(0.92); opacity: 0.85; }
+          100% { transform: scale(1.75); opacity: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .foco-hotspot .fh-anillo { animation: none; opacity: 0.5; }
         }
 
-        /* Animación bob sutil (sube/baja 4px, lento) — usada por
-           el inner div al renderizar */
-        @keyframes foco-hotspot-bob {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-4px); }
-        }
-
-        /* Bounce del label para llamar atención hacia el destino */
-        @keyframes foco-label-bounce {
-          0%, 100% {
-            transform: translateX(-50%) translateY(0) scale(1);
-          }
-          50% {
-            transform: translateX(-50%) translateY(2px) scale(1.04);
-          }
-        }
-
-        /* Cursor estilo videojuego sobre el panorama */
-        /* Cursor 'grab' cuando puedes arrastrar la vista */
+        /* Cursor "agarrar" sobre la panorámica */
         .foco-pano-cursor,
         .foco-pano-cursor canvas {
           cursor: grab !important;
@@ -514,47 +422,6 @@ export function PannellumViewer({
         .foco-pano-cursor:active,
         .foco-pano-cursor canvas:active {
           cursor: grabbing !important;
-        }
-        /* Cuando el cursor esta sobre un hotspot, mostramos crosshair custom */
-        .pnlm-hotspot.foco-hotspot {
-          /* SVG crosshair tipo target/aim de videojuego */
-          cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'><circle cx='18' cy='18' r='12' fill='none' stroke='%23ffffff' stroke-width='2'/><circle cx='18' cy='18' r='2.5' fill='%23ffffff'/><line x1='18' y1='2' x2='18' y2='8' stroke='%23ffffff' stroke-width='2'/><line x1='18' y1='28' x2='18' y2='34' stroke='%23ffffff' stroke-width='2'/><line x1='2' y1='18' x2='8' y2='18' stroke='%23ffffff' stroke-width='2'/><line x1='28' y1='18' x2='34' y2='18' stroke='%23ffffff' stroke-width='2'/></svg>") 18 18, pointer !important;
-        }
-        .pnlm-hotspot.foco-hotspot .foco-hotspot-inner:hover {
-          animation-play-state: paused;
-        }
-        /* Hotspot sin preview: hover dorado solido (info y url) */
-        .pnlm-hotspot.foco-hotspot .foco-hotspot-inner:not(.foco-hotspot-portal):hover {
-          background: #d4af37 !important;
-          transform: scale(1.12);
-        }
-        .pnlm-hotspot.foco-hotspot .foco-hotspot-inner:not(.foco-hotspot-portal):hover svg {
-          stroke: #fff;
-        }
-        /* Hotspot con preview (navegacion): expande mostrando portal */
-        .pnlm-hotspot.foco-hotspot .foco-hotspot-portal:hover {
-          width: 130px !important;
-          height: 130px !important;
-          margin-left: -65px !important;
-          margin-top: -65px !important;
-          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6),
-            0 0 0 4px rgba(255, 255, 255, 0.15) !important;
-        }
-        .pnlm-hotspot.foco-hotspot .foco-hotspot-portal:hover .foco-hotspot-icon {
-          opacity: 0;
-        }
-
-        /* Tooltip default de Pannellum: lo restilizamos */
-        .pnlm-hotspot.foco-hotspot .pnlm-tooltip span {
-          background: rgba(0, 0, 0, 0.85) !important;
-          color: #fff !important;
-          padding: 6px 10px !important;
-          border-radius: 6px !important;
-          font-size: 11px !important;
-          letter-spacing: 0.5px !important;
-          text-transform: uppercase !important;
-          border: 1px solid rgba(212, 175, 55, 0.4) !important;
-          white-space: nowrap;
         }
       `}</style>
     </>
