@@ -188,11 +188,12 @@ export default async function TourPage({
     return (
       <EmptyTour
         name={project.name}
-        debug={{
+        // Los datos técnicos SOLO los ve el admin en vista previa (antes los veía el cliente).
+        debug={isPreview ? {
           projectId: project.id,
           scenesError: scenesError?.message ?? null,
           slugParam: params.slug,
-        }}
+        } : undefined}
       />
     );
   }

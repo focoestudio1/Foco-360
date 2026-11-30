@@ -71,6 +71,23 @@ export type ViewerHotspot = {
   target_image_url?: string | null;
 };
 
+// Títulos sin emojis (en mayúsculas espaciadas se veían "de plantilla").
+function limpiarTitulo(t: string | null | undefined): string {
+  return String(t ?? '')
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// "200000000" → "$ 200.000.000". Si ya viene con texto ("Desde $200 M"), se respeta.
+function formatearPrecio(p: string | null | undefined): string {
+  const s = String(p ?? '').trim();
+  if (!s) return '';
+  const solo = s.replace(/[$\s.,]/g, '');
+  if (/^\d{4,}$/.test(solo)) return '$ ' + Number(solo).toLocaleString('es-CO');
+  return s;
+}
+
 export function TourViewer({
   slug,
   projectName,
@@ -166,16 +183,30 @@ export function TourViewer({
     setIntroExiting(true);
     setTimeout(() => setIntroVisible(false), 800);
   }
+  const titulo = limpiarTitulo(projectName) || projectName;
+  const precio = formatearPrecio(specs?.price);
+  // Orden de la bienvenida (antes cada cosa salía con su propio reloj y se
+  // amontonaban): 1) portada → 2) video del agente (si hay) → 3) guía breve.
+  const [welcomeListo, setWelcomeListo] = useState(!welcomeVideoUrl || isPreview);
+  const guiaActiva = !introVisible && welcomeListo && !isPreview;
+  // iPhone no tiene pantalla completa para páginas: no se muestra un botón que no hace nada.
+  const [puedeFullscreen, setPuedeFullscreen] = useState(true);
+  useEffect(() => {
+    setPuedeFullscreen(!!(document.fullscreenEnabled && document.documentElement.requestFullscreen));
+  }, []);
+  // ¿Hay sonido en este tour? (para la sugerencia de la portada)
+  const tieneSonido = !!backgroundMusicId || scenes.some((s) => !!s.audioUrl);
 
   // Backgrounds del intro — rotan como trailer cinematográfico.
   // Prioriza galería (fotos planas livianas y no distorsionadas). Si no
   // hay galería, usa cover + primeras 3 escenas 360° (con blur intenso
   // la distorsión equirectangular no se nota). Máximo 8 para performance.
-  const introBackgrounds = [
+  // Sin repetidos: si la portada es la misma foto de una escena, se usa una vez.
+  const introBackgrounds = Array.from(new Set([
     ...(coverUrl ? [coverUrl] : []),
     ...gallery.slice(0, 8).map((g) => g.url),
     ...(gallery.length === 0 ? scenes.slice(0, 3).map((s) => s.url) : []),
-  ].slice(0, 8);
+  ].filter(Boolean))).slice(0, 8);
   const [bgIndex, setBgIndex] = useState(0);
   useEffect(() => {
     if (!introVisible || introBackgrounds.length <= 1) return;
@@ -359,68 +390,99 @@ export function TourViewer({
             </>
           )}
 
-          {/* Contenido centrado, animado en cascada */}
-          <div className="relative z-10 flex flex-col items-center px-8 text-center">
+          {/* Contenido centrado: sobrio y editorial (marca arriba, título,
+              datos del recorrido, un solo botón claro). */}
+          <div className="intro-cascada relative z-10 flex w-full max-w-3xl flex-col items-center px-6 text-center">
             {logoUrl ? (
-              <span className="mb-8 inline-flex items-center rounded-md bg-white/95 px-4 py-2 shadow-2xl">
+              <span className="mb-9 inline-flex items-center rounded-lg bg-white/95 px-4 py-2 shadow-2xl">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={logoUrl}
-                  alt={projectName}
-                  className="h-12 w-auto sm:h-14"
+                  alt={titulo}
+                  className="h-10 w-auto sm:h-12"
                   draggable={false}
                 />
               </span>
             ) : (
-              <div
-                className="mb-6 h-2 w-2 rounded-full"
-                style={{ background: color, boxShadow: `0 0 24px ${color}` }}
-              />
+              <p
+                className="mb-8 text-[10px] font-semibold uppercase tracking-[0.45em]"
+                style={{ color }}
+              >
+                FOCO · Recorrido virtual
+              </p>
             )}
 
             <h1
-              className="font-display text-3xl font-medium leading-tight tracking-[0.15em] text-white sm:text-5xl md:text-6xl"
-              style={{ textShadow: `0 4px 32px ${color}60` }}
+              className="font-display font-medium leading-[1.12] tracking-[0.04em] text-white"
+              style={{
+                fontSize: 'clamp(30px, 6.2vw, 64px)',
+                textShadow: '0 4px 30px rgba(0,0,0,0.55)',
+                textWrap: 'balance',
+              } as React.CSSProperties}
             >
-              {projectName.toUpperCase()}
+              {titulo}
             </h1>
 
-            <div className="mt-5 flex items-center gap-3 text-[10px] uppercase tracking-[0.4em] text-white/60">
+            <div className="mt-6 flex items-center gap-3 text-[10px] uppercase tracking-[0.32em] text-white/65 sm:text-[11px]">
               <span className="h-px w-8 sm:w-12" style={{ background: color }} />
-              <span>Tour virtual 360°</span>
+              <span>
+                Tour 360° · {scenes.length} {scenes.length === 1 ? 'espacio' : 'espacios'}
+              </span>
               <span className="h-px w-8 sm:w-12" style={{ background: color }} />
             </div>
 
             {clientName && (
-              <p className="mt-6 text-xs uppercase tracking-[0.3em] text-white/50 sm:text-sm">
+              <p className="mt-4 text-xs uppercase tracking-[0.28em] text-white/45">
                 {clientName}
               </p>
             )}
 
-            {/* Botón "TOCAR PARA ENTRAR" — con pulso dorado */}
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 dismissIntro();
               }}
-              className="group mt-12 inline-flex items-center gap-3 rounded-full px-6 py-3 text-xs font-semibold uppercase tracking-[0.3em] text-black transition-all hover:scale-105 sm:mt-16 sm:px-8 sm:py-4 sm:text-sm"
-              style={{
-                background: color,
-                boxShadow: `0 0 0 0 ${color}80`,
-                animation: 'pulseGold 2s ease-in-out infinite',
-              }}
+              className="group mt-12 inline-flex min-h-[50px] items-center gap-3 rounded-full px-8 text-[12px] font-semibold uppercase tracking-[0.24em] text-black transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] sm:mt-14 sm:text-[13px]"
+              style={{ background: color, boxShadow: `0 14px 40px -14px ${color}` }}
             >
-              <span>Tocar para entrar</span>
-              <span className="transition-transform group-hover:translate-x-1">
-                →
-              </span>
+              <span>Entrar al recorrido</span>
+              <svg viewBox="0 0 24 24" className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
             </button>
 
-            <p className="mt-4 text-[10px] uppercase tracking-widest text-white/30">
-              o presiona cualquier tecla
-            </p>
+            {tieneSonido && (
+              <p className="mt-5 flex items-center gap-2 text-[11px] text-white/45">
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
+                </svg>
+                Activa el sonido para la experiencia completa
+              </p>
+            )}
           </div>
+
+          {/* Firma discreta de la productora */}
+          <p className="absolute inset-x-0 bottom-6 z-10 px-6 text-center text-[9px] uppercase tracking-[0.22em] text-white/30 sm:text-[10px] sm:tracking-[0.3em]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+            Producido por FOCO Vídeo y Fotografía
+          </p>
+
+          <style jsx>{`
+            .intro-cascada > :global(*) {
+              opacity: 0;
+              transform: translateY(10px);
+              animation: introEntra 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+            }
+            .intro-cascada > :global(*:nth-child(2)) { animation-delay: 0.12s; }
+            .intro-cascada > :global(*:nth-child(3)) { animation-delay: 0.24s; }
+            .intro-cascada > :global(*:nth-child(4)) { animation-delay: 0.36s; }
+            .intro-cascada > :global(*:nth-child(5)) { animation-delay: 0.48s; }
+            .intro-cascada > :global(*:nth-child(6)) { animation-delay: 0.6s; }
+            @keyframes introEntra { to { opacity: 1; transform: none; } }
+            @media (prefers-reduced-motion: reduce) {
+              .intro-cascada > :global(*) { animation: none; opacity: 1; transform: none; }
+            }
+          `}</style>
         </div>
       )}
 
@@ -467,20 +529,27 @@ export function TourViewer({
           />
         ) : null}
 
-        {/* Hint visual: mano animada de "arrastrar" los primeros 4s.
-            Solo aparece en la primera escena del tour para no molestar. */}
-        {!isPreview && <SwipeHint />}
+        {/* Guía breve e inteligente (reemplaza la mano gigante + el tutorial
+            de 3 ventanas que interrumpía a los 9 s): dos indicaciones
+            discretas, en contexto, que se van solas en cuanto la persona
+            hace lo que se le explica. Una sola vez por dispositivo. */}
+        <GuiaTour
+          activa={guiaActiva}
+          color={color}
+          activeId={activeId}
+          variasEscenas={scenes.length > 1}
+          hayPuntos={activeHotspots.some((h) => h.kind === 'navigation' && !!h.target_scene_id)}
+        />
 
-        {/* Tutorial overlay primera visita: 3 tips animados. Se guarda
-            en localStorage para no mostrarse de nuevo. */}
-        {!isPreview && <FirstVisitTutorial color={color} />}
-
-        {/* Video de bienvenida del agente. Modal que aparece una vez. */}
+        {/* Video de bienvenida del agente: justo al entrar (antes salía a
+            los 9 s, cuando la persona ya estaba explorando). Una sola vez. */}
         {!isPreview && welcomeVideoUrl && (
           <WelcomeVideoModal
             src={welcomeVideoUrl}
             slug={slug}
             color={color}
+            activo={!introVisible}
+            onListo={() => setWelcomeListo(true)}
           />
         )}
 
@@ -505,23 +574,30 @@ export function TourViewer({
           )}
         </div>
 
-        {/* Watermark central: nombre del proyecto en serif elegante + escena */}
+        {/* Velo superior suave: el título se lee sobre cualquier cielo */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-28 bg-gradient-to-b from-black/55 to-transparent sm:h-32" />
+
+        {/* Título del recorrido + espacio actual.
+            Celular: compacto arriba a la izquierda (1 línea, no tapa la vista).
+            PC: centrado, en serif elegante. */}
         {activeScene && (
-          <div className="pointer-events-none absolute left-1/2 top-6 z-20 flex -translate-x-1/2 flex-col items-center text-center max-w-[80%]">
+          <div className="pointer-events-none absolute left-4 right-[64px] top-3.5 z-20 flex flex-col sm:left-1/2 sm:right-auto sm:top-6 sm:max-w-[70%] sm:-translate-x-1/2 sm:items-center sm:text-center">
             <h2
-              className="font-display text-2xl font-medium tracking-[0.18em] text-white/90 uppercase"
-              style={{ textShadow: '0 2px 12px rgba(0,0,0,0.7)' }}
+              className="font-display truncate text-[15px] font-medium tracking-[0.06em] text-white sm:text-2xl sm:tracking-[0.12em]"
+              style={{ textShadow: '0 2px 12px rgba(0,0,0,0.7)', maxWidth: '100%' }}
             >
-              {projectName}
+              {titulo}
             </h2>
-            <div className="mt-1 flex items-center gap-3 text-[10px] uppercase tracking-[0.25em] text-white/65">
-              <span className="h-px w-6 bg-white/40" />
-              <span>{activeScene.title}</span>
-              <span className="h-px w-6 bg-white/40" />
+            <div className="mt-1 flex max-w-full items-center gap-2.5 text-[10px] uppercase tracking-[0.22em] text-white/70 sm:gap-3">
+              <span className="hidden h-px w-6 shrink-0 bg-white/40 sm:block" />
+              <span className="truncate">
+                <span style={{ color }}>●</span>&nbsp; {activeScene.title}
+              </span>
+              <span className="hidden h-px w-6 shrink-0 bg-white/40 sm:block" />
             </div>
             {activeScene.description && (
               <p
-                className="mt-2 max-w-md text-[11px] leading-snug text-white/75 italic"
+                className="mt-2 hidden max-w-md text-[12px] leading-snug text-white/80 sm:block"
                 style={{ textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}
               >
                 {activeScene.description}
@@ -531,12 +607,12 @@ export function TourViewer({
         )}
 
         {/* Barra lateral derecha de acciones */}
-        <div className="absolute right-4 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-full border border-white/15 bg-black/55 px-1.5 py-2 backdrop-blur-md">
+        <div className="absolute right-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-1 py-1.5 backdrop-blur-md sm:right-4 sm:gap-2 sm:px-1.5 sm:py-2">
           {/* Home: reset vista a 0,0 */}
           <button
             type="button"
             onClick={() => pnRef.current?.reset()}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
             title="Volver a la vista inicial"
             aria-label="Home"
           >
@@ -555,7 +631,7 @@ export function TourViewer({
                 document.documentElement.requestFullscreen().catch(() => {});
               }
             }}
-            className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+            className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
               vrActive
                 ? 'bg-gold text-black hover:bg-gold-light'
                 : 'bg-white/10 text-white hover:bg-white/20'
@@ -592,7 +668,7 @@ export function TourViewer({
                 }
               }
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
             title="Compartir tour"
             aria-label="Share"
           >
@@ -613,7 +689,7 @@ export function TourViewer({
             <button
               type="button"
               onClick={() => setIsAutoTour((v) => !v)}
-              className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+              className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
                 isAutoTour
                   ? 'bg-gold text-black hover:bg-gold-light animate-pulse-gold'
                   : 'bg-white/10 text-white hover:bg-white/20'
@@ -645,7 +721,7 @@ export function TourViewer({
             <button
               type="button"
               onClick={advanceTour}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
               title="Saltar a la siguiente escena"
               aria-label="Siguiente escena"
             >
@@ -682,7 +758,7 @@ export function TourViewer({
             <button
               type="button"
               onClick={() => setGalleryOpen(true)}
-              className="relative flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+              className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
               title={`Ver galería (${gallery.length} foto${gallery.length === 1 ? '' : 's'})`}
               aria-label="Galería de fotos"
             >
@@ -719,7 +795,7 @@ export function TourViewer({
               }`}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex h-10 w-10 items-center justify-center rounded-full bg-[#25D366] text-white transition-transform hover:scale-110"
+              className="group flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-[#25D366] text-white transition-transform hover:scale-110"
               title="Contactar por WhatsApp"
               aria-label="WhatsApp"
             >
@@ -729,11 +805,12 @@ export function TourViewer({
             </a>
           )}
 
-          {/* Pantalla completa */}
+          {/* Pantalla completa (solo donde el navegador la permite) */}
+          {puedeFullscreen && (
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
             title={fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
             aria-label="Pantalla completa"
           >
@@ -747,6 +824,7 @@ export function TourViewer({
               </svg>
             )}
           </button>
+          )}
         </div>
 
         {/* Ficha del inmueble: dentro del relative flex-1 para que
@@ -756,30 +834,30 @@ export function TourViewer({
           <button
             type="button"
             onClick={() => setSpecsModalOpen(true)}
-            className={`group absolute left-4 z-20 max-w-[260px] cursor-pointer rounded-md border border-white/15 bg-black/65 px-3 py-2 text-left backdrop-blur-md transition-all hover:bg-black/80 ${
-              floorplanUrl ? 'bottom-[210px]' : 'bottom-4'
+            className={`group absolute left-3 z-20 max-w-[62%] cursor-pointer rounded-xl border border-white/12 bg-black/65 px-3.5 py-2.5 text-left backdrop-blur-md transition-colors hover:bg-black/80 sm:left-4 sm:max-w-[280px] ${
+              floorplanUrl ? 'bottom-[210px]' : 'bottom-3 sm:bottom-4'
             }`}
             title="Ver ficha del inmueble completa"
             style={{ borderLeft: `3px solid ${color}` }}
           >
             {specs?.title && (
-              <div className="text-xs font-semibold text-white">
-                {specs.title}
+              <div className="truncate text-[12px] font-semibold text-white">
+                {limpiarTitulo(specs.title)}
               </div>
             )}
-            {specs?.price && (
+            {precio && (
               <div
-                className="mt-0.5 text-[11px] font-medium"
+                className="mt-0.5 text-[15px] font-semibold tabular-nums tracking-wide"
                 style={{ color }}
               >
-                {specs.price}
+                {precio}
               </div>
             )}
-            <div className="mt-1 flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-white/60">
-              <span>🏠 Ver detalles</span>
-              <span className="transition-transform group-hover:translate-x-0.5">
-                →
-              </span>
+            <div className="mt-1 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-white/60">
+              <span>Ver ficha completa</span>
+              <svg viewBox="0 0 24 24" className="h-3 w-3 transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
             </div>
           </button>
         )}
@@ -817,12 +895,12 @@ export function TourViewer({
                   {specs.title}
                 </h2>
               )}
-              {specs?.price && (
+              {precio && (
                 <div
-                  className="text-lg font-medium"
+                  className="text-xl font-semibold tabular-nums tracking-wide"
                   style={{ color }}
                 >
-                  {specs.price}
+                  {precio}
                 </div>
               )}
               {featuresList.length > 0 && (
@@ -915,13 +993,16 @@ export function TourViewer({
       {/* Galería inferior de miniaturas (oculta en modo embed) */}
       {!isEmbed && scenes.length > 1 && (
         <div className="z-10 border-t border-white/10 bg-black/80 backdrop-blur">
-          <div className="flex gap-2 overflow-x-auto px-4 py-3">
+          <div
+            className="flex gap-2 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] sm:px-4 sm:py-3 [&::-webkit-scrollbar]:hidden"
+            style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
+          >
             {scenes.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => goToScene(s.id)}
-                className={`group relative h-16 w-28 flex-shrink-0 overflow-hidden rounded border-2 transition-all ${
+                className={`group relative h-14 w-24 flex-shrink-0 overflow-hidden rounded-md border-2 transition-all sm:h-16 sm:w-28 ${
                   s.id === activeId
                     ? 'border-gold shadow-[0_0_12px_rgba(212,175,55,0.4)]'
                     : 'border-white/10 hover:border-white/40'
@@ -932,6 +1013,10 @@ export function TourViewer({
                 <img
                   src={s.url}
                   alt={s.title}
+                  loading="lazy"
+                  decoding="async"
+                  // @ts-expect-error fetchpriority aún no está en los tipos de React 18
+                  fetchpriority="low"
                   className="h-full w-full object-cover"
                 />
                 <span className="absolute inset-x-0 bottom-0 truncate bg-black/70 px-1.5 py-0.5 text-[10px]">
@@ -970,8 +1055,11 @@ function FloorplanMinimap({
   return (
     <div className="absolute left-4 bottom-4 z-20 max-w-[220px] overflow-hidden rounded-md border border-white/15 bg-black/55 backdrop-blur-md">
       <div className="flex items-center justify-between px-2.5 py-1.5">
-        <span className="text-[10px] uppercase tracking-wider text-text-muted">
-          🗺 Plano
+        <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-text-muted">
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14" />
+          </svg>
+          Plano
         </span>
         <button
           type="button"
@@ -1121,7 +1209,7 @@ function SceneAudioButton({
       <button
         type="button"
         onClick={toggle}
-        className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+        className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
           playing
             ? 'bg-gold text-black hover:bg-gold-light'
             : 'bg-white/10 text-white hover:bg-white/20'
@@ -1233,7 +1321,7 @@ function BackgroundMusic({
       <button
         type="button"
         onClick={toggleMute}
-        className={`relative flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+        className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
           !muted
             ? 'bg-gold text-black hover:bg-gold-light'
             : 'bg-white/10 text-white hover:bg-white/20'
@@ -1263,394 +1351,168 @@ function BackgroundMusic({
   );
 }
 
-// ===== Hint visual de "arrastrar para mirar" =====
-// Aparece centrado en el visor los primeros 5 segundos con una
-// mano grande animada haciendo gesto de swipe horizontal:
-//  - Trail dorado de estela detrás del dedo
-//  - Glow pulsante dorado debajo
-//  - Ondas concéntricas saliendo del dedo
-//  - Flechas grandes a los lados
-//  - Texto con escala pulsante
-// Desaparece al primer toque/click en el visor o tras 5s.
-function SwipeHint() {
-  // Aparece DESPUÉS del splash (2.5s) para que el cliente lo vea con
-  // claridad sobre la escena ya cargada. Dura 6s más, así que el
-  // hint está visible entre el segundo 2.5 y 8.5 del tour.
-  const [visible, setVisible] = useState(false);
+// ===== Guía breve del tour (inteligente) =====
+// Reemplaza la mano gigante animada y el tutorial de 3 ventanas (que salía a
+// los 9 s e interrumpía). Ahora son DOS indicaciones discretas, en contexto:
+//   1) "Desliza / arrastra para mirar alrededor" → se va sola en cuanto la
+//      persona arrastra la vista (o a los 8 s).
+//   2) "Toca los círculos dorados…" (o "elige otro espacio abajo") → se va al
+//      cambiar de espacio (o a los 8 s).
+// Una sola vez por dispositivo, para TODOS los tours: quien ya conoce los
+// recorridos de FOCO no la vuelve a ver (también respeta el tutorial viejo).
+const GUIA_KEY = 'foco360-guia-v2';
+const GUIA_VIEJA = 'foco360-tutorial-seen';
+
+function GuiaTour({
+  activa,
+  color,
+  activeId,
+  variasEscenas,
+  hayPuntos,
+}: {
+  activa: boolean;
+  color: string;
+  activeId: string;
+  variasEscenas: boolean;
+  hayPuntos: boolean;
+}) {
+  // 0 = nada · 1 = mirar alrededor · 2 = cambiar de espacio
+  const [paso, setPaso] = useState<0 | 1 | 2>(0);
+  const [saliendo, setSaliendo] = useState(false);
+  const yaVista = useRef<boolean | null>(null);
+  const escenaAlEmpezar = useRef<string>(activeId);
+  const tactil = useRef(false);
 
   useEffect(() => {
-    // Espera a que termine el splash.
-    const tShow = setTimeout(() => setVisible(true), 2500);
-    // Auto-cierre 6s después de aparecer.
-    const tHide = setTimeout(() => setVisible(false), 8500);
-    // También oculta al primer pointerdown.
-    const onInteract = () => setVisible(false);
-    window.addEventListener('pointerdown', onInteract, { once: true });
-    window.addEventListener('touchstart', onInteract, { once: true });
-    return () => {
-      clearTimeout(tShow);
-      clearTimeout(tHide);
-      window.removeEventListener('pointerdown', onInteract);
-      window.removeEventListener('touchstart', onInteract);
-    };
+    try {
+      yaVista.current = !!(localStorage.getItem(GUIA_KEY) || localStorage.getItem(GUIA_VIEJA));
+    } catch {
+      yaVista.current = false;
+    }
+    tactil.current = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   }, []);
 
-  if (!visible) return null;
+  // Arranca un instante después de entrar (deja ver el espacio primero).
+  useEffect(() => {
+    if (!activa || yaVista.current) return;
+    const t = setTimeout(() => {
+      try { localStorage.setItem(GUIA_KEY, new Date().toISOString()); } catch {}
+      yaVista.current = true;
+      escenaAlEmpezar.current = activeId;
+      setPaso(1);
+    }, 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activa]);
+
+  // Cambio de paso con una salida suave.
+  const irA = useCallback((siguiente: 0 | 1 | 2) => {
+    setSaliendo(true);
+    setTimeout(() => {
+      setSaliendo(false);
+      setPaso(siguiente);
+    }, 350);
+  }, []);
+
+  // Paso 1: termina cuando la persona ARRASTRA la vista (lo aprendió) o a los 8 s.
+  useEffect(() => {
+    if (paso !== 1) return;
+    let x0: number | null = null;
+    let y0: number | null = null;
+    let hecho = false;
+    const terminar = () => {
+      if (hecho) return;
+      hecho = true;
+      irA(variasEscenas ? 2 : 0);
+    };
+    const down = (e: PointerEvent) => { x0 = e.clientX; y0 = e.clientY; };
+    const move = (e: PointerEvent) => {
+      if (x0 == null || y0 == null) return;
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 18) terminar();
+    };
+    const up = () => { x0 = null; y0 = null; };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    const t = setTimeout(terminar, 8000);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+    };
+  }, [paso, variasEscenas, irA]);
+
+  // Paso 2: termina al cambiar de espacio o a los 8 s.
+  useEffect(() => {
+    if (paso !== 2) return;
+    escenaAlEmpezar.current = activeId;
+    const t = setTimeout(() => irA(0), 8000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paso, irA]);
+  useEffect(() => {
+    if (paso === 2 && activeId !== escenaAlEmpezar.current) irA(0);
+  }, [activeId, paso, irA]);
+
+  if (!paso) return null;
+
+  const titulo =
+    paso === 1
+      ? tactil.current ? 'Desliza para mirar alrededor' : 'Arrastra para mirar alrededor'
+      : hayPuntos
+        ? 'Toca los círculos dorados para cambiar de espacio'
+        : 'Elige otro espacio en la parte de abajo';
+  const detalle =
+    paso === 1
+      ? tactil.current ? 'Pellizca para acercar' : 'Usa la rueda del mouse para acercar'
+      : hayPuntos
+        ? 'También puedes elegirlos abajo'
+        : '';
 
   return (
     <div
-      className="swipe-hint-root pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
-      aria-hidden="true"
+      className={`guia-tour pointer-events-none absolute bottom-[150px] left-1/2 z-30 w-[min(92%,420px)] -translate-x-1/2 sm:bottom-8 ${
+        saliendo ? 'guia-sale' : 'guia-entra'
+      }`}
+      role="status"
+      aria-live="polite"
     >
-      <div className="flex flex-col items-center gap-5">
-        {/* Caja con mano animada */}
-        <div className="relative h-32 w-72 overflow-visible">
-          {/* Glow dorado de fondo que pulsa */}
-          <div className="swipe-glow absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
-
-          {/* Flecha IZQUIERDA grande */}
-          <svg
-            viewBox="0 0 24 24"
-            className="swipe-arrow-left absolute left-0 top-1/2 h-12 w-12 -translate-y-1/2"
-            fill="none"
-            stroke="#d4af37"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="19" y1="12" x2="5" y2="12" />
-            <polyline points="12 19 5 12 12 5" />
-          </svg>
-
-          {/* Flecha DERECHA grande */}
-          <svg
-            viewBox="0 0 24 24"
-            className="swipe-arrow-right absolute right-0 top-1/2 h-12 w-12 -translate-y-1/2"
-            fill="none"
-            stroke="#d4af37"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-
-          {/* Estela dorada detrás de la mano */}
-          <div className="swipe-trail absolute left-1/2 top-1/2 -translate-y-1/2" />
-
-          {/* Mano con dedo apuntando — más grande y reconocible */}
-          <div className="swipe-hand absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-            <svg
-              viewBox="0 0 64 64"
-              className="h-20 w-20 drop-shadow-[0_4px_12px_rgba(212,175,55,0.6)]"
-              fill="#fff"
-              stroke="#1a1a1a"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            >
-              {/* Dedo índice extendido apuntando hacia arriba/abajo */}
-              <path d="M28 8c-2 0-4 2-4 4v22l-3-2c-3-2-6 0-6 3v3l5 8c2 3 4 6 8 7l4 1c5 1 10-1 13-5l3-4c1-2 1-4 1-6v-9c0-2-2-4-4-4s-4 2-4 4v-2c0-2-2-4-4-4s-4 2-4 4v-2c0-2-2-4-4-4s-4 2-4 4v-1V12c0-2-2-4-4-4z" />
-              {/* Ondas tap saliendo del dedo */}
-              <circle cx="26" cy="6" r="2" fill="#d4af37" stroke="none" className="tap-ring-1" />
-              <circle cx="26" cy="6" r="4" fill="none" stroke="#d4af37" strokeWidth="1.5" className="tap-ring-2" />
-              <circle cx="26" cy="6" r="6" fill="none" stroke="#d4af37" strokeWidth="1.5" className="tap-ring-3" />
+      <div className="flex items-center gap-3.5 rounded-2xl border border-white/12 bg-black/70 px-4 py-3 shadow-2xl backdrop-blur-md">
+        <span
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+          style={{ border: `1px solid ${color}66`, color }}
+          aria-hidden="true"
+        >
+          {paso === 1 ? (
+            <svg viewBox="0 0 24 24" className="guia-mano h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.6a5 5 0 0 1-3.9-1.9L4.6 16a1.6 1.6 0 0 1 2.4-2.1L9 15.5" />
             </svg>
-          </div>
-        </div>
-
-        {/* Texto con efecto pulsante */}
-        <div className="swipe-text-box rounded-full bg-black/75 px-6 py-3 backdrop-blur-md border border-gold/40">
-          <p className="swipe-text text-sm font-semibold uppercase tracking-[0.3em] text-white">
-            ✦ Arrastra para mirar ✦
-          </p>
-        </div>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3.2" />
+              <circle cx="12" cy="12" r="8" className="guia-onda" />
+            </svg>
+          )}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[13.5px] font-semibold leading-snug text-white">{titulo}</span>
+          {detalle && <span className="mt-0.5 block text-[12px] leading-snug text-white/60">{detalle}</span>}
+        </span>
       </div>
-
       <style jsx>{`
-        .swipe-hint-root {
-          animation: swipeFadeOut 0.6s ease-in 5.4s forwards;
-        }
-        @keyframes swipeFadeOut {
-          to { opacity: 0; }
-        }
-
-        /* ===== Mano: vaivén horizontal con escala ===== */
-        .swipe-hand {
-          animation: swipeHandMove 2s ease-in-out infinite;
-          transform-origin: center;
-        }
-        @keyframes swipeHandMove {
-          0% {
-            transform: translate(calc(-50% - 80px), -50%) rotate(-12deg) scale(0.92);
-            opacity: 0.55;
-          }
-          50% {
-            transform: translate(calc(-50% + 80px), -50%) rotate(12deg) scale(1.05);
-            opacity: 1;
-          }
-          100% {
-            transform: translate(calc(-50% - 80px), -50%) rotate(-12deg) scale(0.92);
-            opacity: 0.55;
-          }
-        }
-
-        /* ===== Estela dorada que sigue a la mano ===== */
-        .swipe-trail {
-          width: 200px;
-          height: 6px;
-          border-radius: 3px;
-          background: linear-gradient(90deg,
-            transparent 0%,
-            rgba(212, 175, 55, 0) 10%,
-            rgba(212, 175, 55, 0.7) 50%,
-            rgba(212, 175, 55, 0) 90%,
-            transparent 100%);
-          filter: blur(2px);
-          animation: swipeTrail 2s ease-in-out infinite;
-        }
-        @keyframes swipeTrail {
-          0%, 100% { transform: translate(calc(-50% - 60px), -50%) scaleX(0.6); opacity: 0.3; }
-          25% { transform: translate(calc(-50% - 30px), -50%) scaleX(1); opacity: 0.9; }
-          50% { transform: translate(calc(-50% + 60px), -50%) scaleX(0.6); opacity: 0.3; }
-          75% { transform: translate(calc(-50% + 30px), -50%) scaleX(1); opacity: 0.9; }
-        }
-
-        /* ===== Glow dorado pulsante de fondo ===== */
-        .swipe-glow {
-          width: 240px;
-          height: 80px;
-          background: radial-gradient(ellipse at center,
-            rgba(212, 175, 55, 0.45) 0%,
-            rgba(212, 175, 55, 0.15) 35%,
-            transparent 70%);
-          filter: blur(8px);
-          animation: swipeGlowPulse 2s ease-in-out infinite;
-        }
-        @keyframes swipeGlowPulse {
-          0%, 100% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.6; }
-          50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
-        }
-
-        /* ===== Flechas pulsando a los lados ===== */
-        .swipe-arrow-left {
-          filter: drop-shadow(0 0 8px rgba(212, 175, 55, 0.7));
-          animation: arrowPulseLeft 1.5s ease-in-out infinite;
-        }
-        .swipe-arrow-right {
-          filter: drop-shadow(0 0 8px rgba(212, 175, 55, 0.7));
-          animation: arrowPulseRight 1.5s ease-in-out infinite;
-        }
-        @keyframes arrowPulseLeft {
-          0%, 100% { transform: translateY(-50%) translateX(0); opacity: 0.55; }
-          50% { transform: translateY(-50%) translateX(-8px); opacity: 1; }
-        }
-        @keyframes arrowPulseRight {
-          0%, 100% { transform: translateY(-50%) translateX(0); opacity: 0.55; }
-          50% { transform: translateY(-50%) translateX(8px); opacity: 1; }
-        }
-
-        /* ===== Ondas tap saliendo del dedo ===== */
-        :global(.tap-ring-1),
-        :global(.tap-ring-2),
-        :global(.tap-ring-3) {
-          transform-origin: 26px 6px;
-          animation: tapRing 1.6s ease-out infinite;
-        }
-        :global(.tap-ring-2) {
-          animation-delay: 0.25s;
-        }
-        :global(.tap-ring-3) {
-          animation-delay: 0.5s;
-        }
-        @keyframes tapRing {
-          0% { transform: scale(0.4); opacity: 1; }
-          70% { transform: scale(1.6); opacity: 0.3; }
-          100% { transform: scale(2); opacity: 0; }
-        }
-
-        /* ===== Texto: pulso sutil de escala ===== */
-        .swipe-text-box {
-          animation: textPulse 2s ease-in-out infinite;
-          box-shadow: 0 0 24px rgba(212, 175, 55, 0.4);
-        }
-        @keyframes textPulse {
-          0%, 100% { transform: scale(1); }
-          50% { transform: scale(1.05); }
-        }
-
-        .swipe-text {
-          text-shadow: 0 0 12px rgba(212, 175, 55, 0.6);
+        .guia-entra { animation: guiaEntra 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+        .guia-sale { animation: guiaSale 0.35s ease-in both; }
+        @keyframes guiaEntra { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        @keyframes guiaSale { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 6px); } }
+        :global(.guia-mano) { animation: guiaMano 1.8s ease-in-out infinite; }
+        @keyframes guiaMano { 0%, 100% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+        :global(.guia-onda) { transform-origin: 12px 12px; animation: guiaOnda 1.8s ease-out infinite; }
+        @keyframes guiaOnda { from { opacity: 0.9; transform: scale(0.45); } to { opacity: 0; transform: scale(1.1); } }
+        @media (prefers-reduced-motion: reduce) {
+          .guia-entra, .guia-sale, :global(.guia-mano), :global(.guia-onda) { animation: none; }
         }
       `}</style>
-    </div>
-  );
-}
-
-// ===== Tutorial overlay primera visita =====
-// 3 slides con tips animados que explican cómo usar el tour.
-// Se guarda flag en localStorage para no mostrarse otra vez.
-// Aparece centrado con backdrop blur. Botón ESC también cierra.
-const TUTORIAL_STORAGE_KEY = 'foco360-tutorial-seen';
-
-const TUTORIAL_SLIDES = [
-  {
-    title: 'Mira en 360°',
-    body: 'Arrastra con el dedo o el mouse para girar y ver toda la habitación.',
-    icon: '🌐',
-  },
-  {
-    title: 'Camina entre habitaciones',
-    body: 'Toca los círculos dorados que aparecen en el espacio para teletransportarte a otra escena.',
-    icon: '🚪',
-  },
-  {
-    title: 'Más herramientas',
-    body: 'En la barra derecha tienes pantalla completa, música, narración, compartir y contacto.',
-    icon: '🎛',
-  },
-] as const;
-
-function FirstVisitTutorial({ color }: { color: string }) {
-  const [show, setShow] = useState(false);
-  const [slide, setSlide] = useState(0);
-
-  useEffect(() => {
-    // SSR-safe: solo en client.
-    if (typeof window === 'undefined') return;
-    try {
-      const seen = window.localStorage.getItem(TUTORIAL_STORAGE_KEY);
-      if (!seen) {
-        // Aparece DESPUÉS del SwipeHint (que dura hasta los 8.5s),
-        // así el cliente primero ve la mano sola y después el tutorial.
-        const t = setTimeout(() => setShow(true), 9000);
-        return () => clearTimeout(t);
-      }
-    } catch {
-      // localStorage bloqueado (modo incógnito estricto). Lo mostramos igual.
-      const t = setTimeout(() => setShow(true), 9000);
-      return () => clearTimeout(t);
-    }
-  }, []);
-
-  // Cerrar con ESC
-  useEffect(() => {
-    if (!show) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show]);
-
-  function close() {
-    try {
-      window.localStorage.setItem(TUTORIAL_STORAGE_KEY, '1');
-    } catch {}
-    setShow(false);
-  }
-
-  if (!show) return null;
-
-  const current = TUTORIAL_SLIDES[slide];
-  const isLast = slide === TUTORIAL_SLIDES.length - 1;
-
-  return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 px-4 py-8 backdrop-blur-sm animate-fade-in"
-      onClick={close}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Tutorial del tour"
-    >
-      <div
-        className="relative w-full max-w-sm rounded-2xl border border-white/10 bg-bg-card p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-        style={{ borderTop: `3px solid ${color}` }}
-      >
-        {/* Cerrar (top-right) */}
-        <button
-          type="button"
-          onClick={close}
-          className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full text-text-muted hover:bg-bg-hover hover:text-text"
-          aria-label="Cerrar tutorial"
-        >
-          ✕
-        </button>
-
-        {/* Icono grande */}
-        <div
-          className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full text-3xl"
-          style={{
-            background: `${color}15`,
-            border: `1px solid ${color}40`,
-          }}
-        >
-          {current.icon}
-        </div>
-
-        {/* Texto */}
-        <h3 className="mb-2 text-center font-display text-xl font-medium tracking-wide text-text">
-          {current.title}
-        </h3>
-        <p className="mb-6 text-center text-sm leading-relaxed text-text-muted">
-          {current.body}
-        </p>
-
-        {/* Dots indicador */}
-        <div className="mb-5 flex items-center justify-center gap-2">
-          {TUTORIAL_SLIDES.map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setSlide(i)}
-              className="h-1.5 rounded-full transition-all"
-              style={{
-                width: i === slide ? 20 : 6,
-                background: i === slide ? color : 'rgba(255,255,255,0.25)',
-              }}
-              aria-label={`Tip ${i + 1}`}
-            />
-          ))}
-        </div>
-
-        {/* Botones */}
-        <div className="flex gap-2">
-          {slide > 0 && (
-            <button
-              type="button"
-              onClick={() => setSlide((s) => s - 1)}
-              className="flex-1 rounded-md border border-border bg-bg-elevated px-4 py-2 text-sm text-text-muted hover:bg-bg-hover"
-            >
-              ← Anterior
-            </button>
-          )}
-          {!isLast ? (
-            <button
-              type="button"
-              onClick={() => setSlide((s) => s + 1)}
-              className="flex-1 rounded-md px-4 py-2 text-sm font-medium text-black transition-opacity hover:opacity-90"
-              style={{ background: color }}
-            >
-              Siguiente →
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={close}
-              className="flex-1 rounded-md px-4 py-2 text-sm font-medium text-black transition-opacity hover:opacity-90"
-              style={{ background: color }}
-            >
-              ¡Entendido!
-            </button>
-          )}
-        </div>
-
-        <p className="mt-3 text-center text-[10px] uppercase tracking-wider text-text-subtle">
-          Solo se muestra una vez
-        </p>
-      </div>
     </div>
   );
 }
@@ -1664,10 +1526,16 @@ function WelcomeVideoModal({
   src,
   slug,
   color,
+  activo,
+  onListo,
 }: {
   src: string;
   slug: string;
   color: string;
+  // true cuando la persona ya entró (pasó la portada).
+  activo: boolean;
+  // Se llama cuando el video se cierra (o si ya se había visto) → sigue la guía.
+  onListo: () => void;
 }) {
   const storageKey = `foco360-welcome-seen-${slug}`;
   const [show, setShow] = useState(false);
@@ -1675,21 +1543,15 @@ function WelcomeVideoModal({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const seen = window.localStorage.getItem(storageKey);
-      if (!seen) {
-        // Aparece DESPUÉS del SwipeHint (8.5s) para no amontonarse.
-        // Tiene z-50 vs tutorial z-40, así que si ambos están visibles
-        // el welcome queda arriba.
-        const t = setTimeout(() => setShow(true), 9000);
-        return () => clearTimeout(t);
-      }
-    } catch {
-      const t = setTimeout(() => setShow(true), 9000);
-      return () => clearTimeout(t);
-    }
-  }, [storageKey]);
+    if (!activo) return;
+    let visto = false;
+    try { visto = !!window.localStorage.getItem(storageKey); } catch {}
+    if (visto) { onListo(); return; }
+    // Justo al entrar (el clic de "Entrar" ya habilitó el sonido).
+    const t = setTimeout(() => setShow(true), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activo, storageKey]);
 
   // Intenta autoplay con sonido cuando se muestra. Si el navegador
   // lo bloquea (suele pasar), intenta muteado para que al menos arranque.
@@ -1708,6 +1570,7 @@ function WelcomeVideoModal({
       window.localStorage.setItem(storageKey, '1');
     } catch {}
     setShow(false);
+    onListo();
   }
 
   if (!show) return null;
@@ -1737,15 +1600,12 @@ function WelcomeVideoModal({
           <button
             type="button"
             onClick={close}
-            className="rounded-md px-6 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90"
+            className="min-h-[44px] rounded-full px-7 text-[12px] font-semibold uppercase tracking-[0.2em] text-black transition-transform hover:scale-[1.02] active:scale-[0.98]"
             style={{ background: color }}
           >
-            {ended ? '✓ Cerrar' : 'Saltar y comenzar tour →'}
+            {ended ? 'Comenzar el recorrido' : 'Saltar e ir al recorrido'}
           </button>
         </div>
-        <p className="mt-2 text-center text-[10px] uppercase tracking-wider text-white/50">
-          Solo se muestra una vez
-        </p>
       </div>
     </div>
   );

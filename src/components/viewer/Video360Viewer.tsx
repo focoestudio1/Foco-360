@@ -164,8 +164,8 @@ export function Video360Viewer({
       <div ref={nodeRef} className="flex h-full w-full items-center justify-center" />
 
       {hintVisible && !error && (
-        <div className="pointer-events-none absolute left-4 top-4 z-20 rounded-full bg-black/60 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition-opacity">
-          🥽 Video 360° · arrastra para mirar alrededor
+        <div className="pointer-events-none absolute left-4 top-[62px] z-20 rounded-full border border-white/12 bg-black/60 px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-white/90 backdrop-blur transition-opacity sm:top-4">
+          Video 360° · arrastra para mirar
         </div>
       )}
 

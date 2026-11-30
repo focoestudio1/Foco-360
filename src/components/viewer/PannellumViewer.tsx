@@ -112,7 +112,9 @@ export function PannellumViewer({
         type: 'equirectangular',
         panorama: imageUrl,
         autoLoad: true,
-        showZoomCtrl: true,
+        // Sin los botones +/− por defecto de Pannellum (se veían "de plantilla"):
+        // el zoom sigue con pellizco (celular) y rueda del mouse (PC).
+        showZoomCtrl: false,
         showFullscreenCtrl: false, // tenemos botón propio
         compass: false,
         hfov: 100,
