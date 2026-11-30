@@ -118,12 +118,14 @@ export function PannellumViewer({
           onHotspotClick(h);
           return;
         }
-        // Navegación: acercamiento suave hacia el punto + cambio de escena.
+        // Navegación — transición cinematográfica (parte 1, "entrar"):
+        // la cámara se acerca hacia el punto mientras la imagen se desenfoca
+        // y oscurece un poco; luego se monta el espacio siguiente (parte 2).
         try {
-          viewerRef.current?.lookAt?.(h.pitch, h.yaw, 40, 500);
+          viewerRef.current?.lookAt?.(h.pitch, h.yaw, 42, 620);
         } catch {}
-        setTimeout(() => setState('loading'), 380);
-        setTimeout(() => onHotspotClick(h), 480);
+        containerRef.current?.classList.add('foco-entrando');
+        setTimeout(() => onHotspotClick(h), 560);
       };
 
       const viewer = window.pannellum.viewer(containerRef.current, {
@@ -135,7 +137,8 @@ export function PannellumViewer({
         showZoomCtrl: false,
         showFullscreenCtrl: false, // tenemos botón propio
         compass: false,
-        hfov: 100,
+        // Arranca más cerrado (68°) y al cargar se abre a 100° → "llegada" cinematográfica.
+        hfov: 68,
         minHfov: 50,
         maxHfov: 120,
         // Rota lentamente cuando el usuario no interactúa 2 segundos.
@@ -263,7 +266,11 @@ export function PannellumViewer({
 
       // Pannellum dispara 'load' cuando termina de procesar la pano.
       viewer.on?.('load', () => {
-        if (!cancelled) setState('ready');
+        if (cancelled) return;
+        // Transición (parte 2, "llegar"): el espacio nuevo arranca algo
+        // cerrado y la cámara se abre suave mientras el velo se desvanece.
+        try { viewer.setHfov?.(100, 1700); } catch {}
+        setState('ready');
       });
       viewer.on?.('error', () => {
         if (!cancelled) setState('error');
@@ -288,22 +295,34 @@ export function PannellumViewer({
       {/* Overlay propio: cubre la pantalla de carga nativa de Pannellum
           (que muestra la URL del archivo). Se desvanece cuando 'load'. */}
       <div
-        className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black transition-opacity duration-500 ${
+        className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden bg-black transition-opacity duration-[1100ms] ease-out ${
           state === 'ready' ? 'opacity-0' : 'opacity-100'
         }`}
         aria-hidden={state === 'ready'}
       >
+        {/* Velo: la MISMA imagen del espacio, desenfocada (ya está en caché por
+            la precarga) → en vez de pantalla negra con "cargando", se ve el
+            espacio llegando y enfocándose. */}
+        {imageUrl && state !== 'error' && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imageUrl}
+            alt=""
+            aria-hidden="true"
+            className={`absolute inset-0 h-full w-full object-cover transition-transform duration-[1700ms] ease-out ${
+              state === 'ready' ? 'scale-100' : 'scale-[1.18]'
+            }`}
+            style={{ filter: 'blur(18px) brightness(0.7) saturate(1.1)' }}
+            draggable={false}
+          />
+        )}
         {state === 'error' ? (
-          <p className="text-sm text-text-muted">
-            No se pudo cargar la escena. Reintenta más tarde.
+          <p className="relative text-sm text-white/70">
+            No se pudo cargar este espacio. Intenta de nuevo en un momento.
           </p>
         ) : (
-          <div className="flex flex-col items-center gap-3">
-            {/* Spinner dorado */}
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold/30 border-t-gold" />
-            <p className="text-xs uppercase tracking-[0.2em] text-text-muted">
-              Cargando escena
-            </p>
+          <div className="relative h-px w-28 overflow-hidden rounded-full bg-white/15">
+            <div className="foco-carga-linea absolute inset-y-0 w-1/3 rounded-full" style={{ background: brandColor }} />
           </div>
         )}
       </div>
@@ -324,6 +343,24 @@ export function PannellumViewer({
         }
         .pnlm-error-msg {
           display: none !important;
+        }
+
+        /* Transición entre espacios (parte 1): al tocar un aro, la vista se
+           acerca, se desenfoca y oscurece levemente antes del cambio. */
+        .foco-pano-cursor {
+          transition: transform 0.62s cubic-bezier(0.4, 0, 0.2, 1), filter 0.62s ease;
+          will-change: transform;
+        }
+        .foco-pano-cursor.foco-entrando {
+          transform: scale(1.07);
+          filter: blur(6px) brightness(0.72);
+        }
+        /* Línea dorada de carga (en lugar del círculo girando) */
+        .foco-carga-linea { animation: focoCarga 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+        @keyframes focoCarga { 0% { left: -35%; } 100% { left: 100%; } }
+        @media (prefers-reduced-motion: reduce) {
+          .foco-pano-cursor { transition: none; }
+          .foco-pano-cursor.foco-entrando { transform: none; filter: brightness(0.6); }
         }
 
         /* ====== Hotspots — acabado "joya" (inmobiliaria de lujo) ======

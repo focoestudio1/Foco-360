@@ -294,6 +294,31 @@ export function TourViewer({
     setActiveId(sceneId);
   }, []);
 
+  // PRECARGA: apenas se entra a un espacio, se descargan en segundo plano los
+  // espacios a los que llevan sus aros (y el siguiente en orden). Así la
+  // transición es inmediata, sin esperar la descarga de la panorámica.
+  const precargadas = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (introVisible) return;
+    const idx = scenes.findIndex((s) => s.id === activeId);
+    const destinos = new Set<string>();
+    hotspots.forEach((h) => {
+      if (h.scene_id === activeId && h.kind === 'navigation' && h.target_scene_id) destinos.add(h.target_scene_id);
+    });
+    if (scenes[idx + 1]) destinos.add(scenes[idx + 1].id);
+    const t = setTimeout(() => {
+      destinos.forEach((id) => {
+        const s = scenes.find((x) => x.id === id);
+        if (!s || s.kind === 'video' || !s.url || precargadas.current.has(s.url)) return;
+        precargadas.current.add(s.url);
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = s.url;
+      });
+    }, 1200); // después de que el espacio actual terminó de cargar
+    return () => clearTimeout(t);
+  }, [activeId, introVisible, scenes, hotspots]);
+
   // Detectar cambios de fullscreen para sincronizar el icono.
   useEffect(() => {
     const onChange = () => setFullscreen(!!document.fullscreenElement);
@@ -375,16 +400,20 @@ export function TourViewer({
                   src={url}
                   alt=""
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-md transition-opacity duration-[1500ms] ease-in-out ${
-                    i === bgIndex ? 'opacity-40' : 'opacity-0'
-                  }`}
+                  className={`intro-kenburns pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-[1800ms] ease-in-out ${
+                    i === bgIndex ? 'opacity-60' : 'opacity-0'
+                  } ${i % 2 ? 'kb-b' : 'kb-a'}`}
+                  style={{ filter: 'blur(2px) saturate(1.05)' }}
                   draggable={false}
                 />
               ))}
+              {/* Movimiento de cámara lento (Ken Burns) sobre las fotos del
+                  propio proyecto: cada tour nuevo tiene entrada "de cine" sin
+                  producir nada extra. (Estilos en el bloque de la portada.) */}
               <div
                 className="pointer-events-none absolute inset-0"
                 style={{
-                  background: `radial-gradient(circle at center, transparent 0%, rgba(0,0,0,0.6) 60%, rgba(0,0,0,0.95) 100%)`,
+                  background: `radial-gradient(ellipse at center, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.62) 60%, rgba(0,0,0,0.94) 100%)`,
                 }}
               />
             </>
@@ -479,8 +508,14 @@ export function TourViewer({
             .intro-cascada > :global(*:nth-child(5)) { animation-delay: 0.48s; }
             .intro-cascada > :global(*:nth-child(6)) { animation-delay: 0.6s; }
             @keyframes introEntra { to { opacity: 1; transform: none; } }
+            :global(.intro-kenburns) { transform-origin: 50% 50%; }
+            :global(.kb-a) { animation: kbA 14s ease-in-out infinite alternate; }
+            :global(.kb-b) { animation: kbB 14s ease-in-out infinite alternate; }
+            @keyframes kbA { from { transform: scale(1.06) translate(0, 0); } to { transform: scale(1.2) translate(-2.5%, -1.5%); } }
+            @keyframes kbB { from { transform: scale(1.2) translate(2%, 1%); } to { transform: scale(1.06) translate(-1%, 0); } }
             @media (prefers-reduced-motion: reduce) {
               .intro-cascada > :global(*) { animation: none; opacity: 1; transform: none; }
+              :global(.kb-a), :global(.kb-b) { animation: none; transform: scale(1.08); }
             }
           `}</style>
         </div>
@@ -540,6 +575,20 @@ export function TourViewer({
           variasEscenas={scenes.length > 1}
           hayPuntos={activeHotspots.some((h) => h.kind === 'navigation' && !!h.target_scene_id)}
         />
+
+        {/* "Capítulo": al llegar a cada espacio aparece su nombre en grande,
+            elegante, y se desvanece solo (no tapa ni pide nada). */}
+        {!introVisible && activeScene && (
+          <TituloEspacio
+            // OJO: key distinta a la del visor (son hermanos): con la misma key
+            // React no desmontaba el espacio anterior (quedaban 2 visores).
+            key={'titulo-' + activeScene.id}
+            titulo={limpiarTitulo(activeScene.title)}
+            numero={scenes.findIndex((s) => s.id === activeScene.id) + 1}
+            total={scenes.length}
+            color={color}
+          />
+        )}
 
         {/* Video de bienvenida del agente: justo al entrar (antes salía a
             los 9 s, cuando la persona ya estaba explorando). Una sola vez. */}
@@ -607,16 +656,16 @@ export function TourViewer({
         )}
 
         {/* Barra lateral derecha de acciones */}
-        <div className="absolute right-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-1 py-1.5 backdrop-blur-md sm:right-4 sm:gap-2 sm:px-1.5 sm:py-2">
+        <div className="absolute right-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full border border-white/10 bg-[rgba(14,12,10,0.58)] px-1 py-1.5 backdrop-blur-xl sm:right-4 sm:gap-1.5 sm:px-1.5 sm:py-2" style={{ boxShadow: '0 14px 36px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(212,175,55,0.14), inset 0 1px 0 rgba(255,255,255,0.06)' }}>
           {/* Home: reset vista a 0,0 */}
           <button
             type="button"
             onClick={() => pnRef.current?.reset()}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-transparent text-white/85 transition-colors hover:bg-white/10 hover:text-white"
             title="Volver a la vista inicial"
             aria-label="Home"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-5h-2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
             </svg>
           </button>
@@ -634,12 +683,12 @@ export function TourViewer({
             className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
               vrActive
                 ? 'bg-gold text-black hover:bg-gold-light'
-                : 'bg-white/10 text-white hover:bg-white/20'
+                : 'bg-transparent text-white/85 hover:bg-white/10 hover:text-white'
             }`}
             title="Modo VR / Giroscopio (mueve el celular para mirar)"
             aria-label="VR"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 7h18a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-5l-3-3h-2l-3 3H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z" />
               <circle cx="7.5" cy="12" r="1.5" />
               <circle cx="16.5" cy="12" r="1.5" />
@@ -668,11 +717,11 @@ export function TourViewer({
                 }
               }
             }}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-transparent text-white/85 transition-colors hover:bg-white/10 hover:text-white"
             title="Compartir tour"
             aria-label="Share"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="18" cy="5" r="3" />
               <circle cx="6" cy="12" r="3" />
               <circle cx="18" cy="19" r="3" />
@@ -682,7 +731,7 @@ export function TourViewer({
           </button>
 
           {/* Separador */}
-          <div className="my-1 h-px w-6 bg-white/15" />
+          <div className="my-1 h-px w-5 bg-gradient-to-r from-transparent via-gold/60 to-transparent" />
 
           {/* Recorrido guiado: solo si hay 2+ escenas */}
           {scenes.length > 1 && (
@@ -692,7 +741,7 @@ export function TourViewer({
               className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
                 isAutoTour
                   ? 'bg-gold text-black hover:bg-gold-light animate-pulse-gold'
-                  : 'bg-white/10 text-white hover:bg-white/20'
+                  : 'bg-transparent text-white/85 hover:bg-white/10 hover:text-white'
               }`}
               title={
                 isAutoTour
@@ -708,7 +757,7 @@ export function TourViewer({
                 </svg>
               ) : (
                 // Ícono "play en círculo" (auto-tour)
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="10" />
                   <polygon points="10,8 16,12 10,16" fill="currentColor" stroke="none" />
                 </svg>
@@ -721,7 +770,7 @@ export function TourViewer({
             <button
               type="button"
               onClick={advanceTour}
-              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-transparent text-white/85 transition-colors hover:bg-white/10 hover:text-white"
               title="Saltar a la siguiente escena"
               aria-label="Siguiente escena"
             >
@@ -758,7 +807,7 @@ export function TourViewer({
             <button
               type="button"
               onClick={() => setGalleryOpen(true)}
-              className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+              className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-transparent text-white/85 transition-colors hover:bg-white/10 hover:text-white"
               title={`Ver galería (${gallery.length} foto${gallery.length === 1 ? '' : 's'})`}
               aria-label="Galería de fotos"
             >
@@ -767,7 +816,7 @@ export function TourViewer({
                 className="h-5 w-5"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="1.6"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
@@ -810,16 +859,16 @@ export function TourViewer({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-transparent text-white/85 transition-colors hover:bg-white/10 hover:text-white"
             title={fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
             aria-label="Pantalla completa"
           >
             {fullscreen ? (
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M9 9H4M9 9V4M9 9L4 4M15 9h5M15 9V4m0 5l5-5M9 15H4m5 0v5m0-5l-5 5M15 15h5m-5 0v5m0-5l5 5" />
               </svg>
             ) : (
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
               </svg>
             )}
@@ -994,20 +1043,20 @@ export function TourViewer({
       {/* También dentro de la galería (embed): antes se ocultaba y, si el toque
           sobre los círculos fallaba, el cliente quedaba atrapado en la 1.ª escena. */}
       {scenes.length > 1 && (
-        <div className="z-10 border-t border-white/10 bg-black/80 backdrop-blur">
+        <div className="z-10 border-t border-white/[0.06] bg-gradient-to-t from-black via-black/90 to-black/70 backdrop-blur-md">
           <div
             className="flex gap-2 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] sm:px-4 sm:py-3 [&::-webkit-scrollbar]:hidden"
             style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
           >
-            {scenes.map((s) => (
+            {scenes.map((s, i) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => goToScene(s.id)}
-                className={`group relative h-14 w-24 flex-shrink-0 overflow-hidden rounded-md border-2 transition-all sm:h-16 sm:w-28 ${
+                className={`group relative h-14 w-24 flex-shrink-0 overflow-hidden rounded-lg border transition-all duration-300 sm:h-16 sm:w-28 ${
                   s.id === activeId
-                    ? 'border-gold shadow-[0_0_12px_rgba(212,175,55,0.4)]'
-                    : 'border-white/10 hover:border-white/40'
+                    ? 'border-gold/90 opacity-100 shadow-[0_0_0_1px_rgba(212,175,55,0.45),0_8px_22px_rgba(0,0,0,0.55)]'
+                    : 'border-white/10 opacity-70 hover:border-white/30 hover:opacity-100'
                 }`}
                 title={s.title}
               >
@@ -1021,8 +1070,9 @@ export function TourViewer({
                   fetchpriority="low"
                   className="h-full w-full object-cover"
                 />
-                <span className="absolute inset-x-0 bottom-0 truncate bg-black/70 px-1.5 py-0.5 text-[10px]">
-                  {s.title}
+                <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pb-1 pt-5 text-left text-[10px] font-medium tracking-wide text-white">
+                  <span className="mr-1 font-semibold" style={{ color: s.id === activeId ? color : 'rgba(255,255,255,0.55)' }}>{String(i + 1).padStart(2, '0')}</span>
+                  {limpiarTitulo(s.title)}
                 </span>
               </button>
             ))}
@@ -1214,7 +1264,7 @@ function SceneAudioButton({
         className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
           playing
             ? 'bg-gold text-black hover:bg-gold-light'
-            : 'bg-white/10 text-white hover:bg-white/20'
+            : 'bg-transparent text-white/85 hover:bg-white/10 hover:text-white'
         }`}
         title={playing ? 'Pausar narración' : 'Escuchar narración'}
         aria-label="Audio"
@@ -1326,7 +1376,7 @@ function BackgroundMusic({
         className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-colors ${
           !muted
             ? 'bg-gold text-black hover:bg-gold-light'
-            : 'bg-white/10 text-white hover:bg-white/20'
+            : 'bg-transparent text-white/85 hover:bg-white/10 hover:text-white'
         } ${!hasInteracted && muted ? 'animate-pulse-gold' : ''}`}
         title={muted ? 'Activar música del tour' : 'Silenciar música del tour'}
         aria-label={muted ? 'Activar música' : 'Silenciar música'}
@@ -1350,6 +1400,57 @@ function BackgroundMusic({
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <audio ref={audioRef} src={src} loop preload="auto" />
     </>
+  );
+}
+
+// ===== Título de "capítulo" al llegar a un espacio =====
+// Número del espacio + nombre en Cinzel entre filetes dorados. Entra, se queda
+// un momento y se va solo (~2,8 s). No intercepta toques.
+function TituloEspacio({
+  titulo,
+  numero,
+  total,
+  color,
+}: {
+  titulo: string;
+  numero: number;
+  total: number;
+  color: string;
+}) {
+  if (!titulo) return null;
+  const dos = (n: number) => String(n).padStart(2, '0');
+  return (
+    <div className="titulo-espacio pointer-events-none absolute inset-x-0 top-[33%] z-20 flex flex-col items-center px-14 text-center sm:px-8" aria-hidden="true">
+      {/* Sombra suave detrás: se lee sobre cielo claro o paredes blancas */}
+      <span
+        className="te-fondo absolute left-1/2 top-1/2 -z-10 h-[190%] w-[min(560px,120%)] -translate-x-1/2 -translate-y-1/2"
+        style={{ background: 'radial-gradient(closest-side, rgba(0,0,0,0.5), rgba(0,0,0,0.22) 55%, transparent)' }}
+      />
+      {total > 1 && (
+        <span className="te-num text-[10px] font-semibold uppercase tracking-[0.42em]" style={{ color }}>
+          {dos(numero)} <span className="text-white/45">/ {dos(total)}</span>
+        </span>
+      )}
+      <span className="te-titulo mt-3 font-display font-medium leading-tight text-white" style={{ fontSize: 'clamp(22px, 5.4vw, 44px)', letterSpacing: '0.1em', textShadow: '0 2px 18px rgba(0,0,0,0.75)', textWrap: 'balance' } as React.CSSProperties}>
+        {titulo}
+      </span>
+      <span className="te-filete mt-4 h-px w-24" style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }} />
+      <style jsx>{`
+        .titulo-espacio { animation: teSale 0.7s ease-in 2.4s forwards; }
+        .te-fondo { opacity: 0; animation: teFondo 0.8s ease-out 0.25s forwards; }
+        @keyframes teFondo { to { opacity: 1; } }
+        .te-num { opacity: 0; animation: teEntra 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.35s forwards; }
+        .te-titulo { opacity: 0; animation: teEntra 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s forwards; }
+        .te-filete { transform: scaleX(0); animation: teFilete 1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.7s forwards; }
+        @keyframes teEntra { from { opacity: 0; transform: translateY(10px); letter-spacing: 0.22em; } to { opacity: 1; transform: none; } }
+        @keyframes teFilete { to { transform: scaleX(1); } }
+        @keyframes teSale { to { opacity: 0; transform: translateY(-6px); } }
+        @media (prefers-reduced-motion: reduce) {
+          .te-num, .te-titulo { animation: none; opacity: 1; }
+          .te-filete { animation: none; transform: none; }
+        }
+      `}</style>
+    </div>
   );
 }
 
