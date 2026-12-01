@@ -110,6 +110,12 @@ export function PannellumViewer({
 
       // Abre un hotspot una sola vez aunque lleguen el toque y el click juntos.
       let ultimoDisparo = 0;
+
+      // Campo de visión más abierto que se ve natural en esta pantalla:
+      // horizontal (PC/tablet acostada) 120°, vertical (celular) 105° — más
+      // allá en vertical, techo y piso se estiran demasiado.
+      const caja = containerRef.current.getBoundingClientRect();
+      const hfovAmplio = caja.width >= caja.height ? 120 : 105;
       const activarHotspot = (h: ViewerHotspot) => {
         if (Date.now() - ultimoDisparo < 900) return;
         ultimoDisparo = Date.now();
@@ -118,11 +124,12 @@ export function PannellumViewer({
           onHotspotClick(h);
           return;
         }
-        // Navegación — transición cinematográfica (parte 1, "entrar"):
-        // la cámara se acerca hacia el punto mientras la imagen se desenfoca
-        // y oscurece un poco; luego se monta el espacio siguiente (parte 2).
+        // Navegación — transición (parte 1, "entrar"): la cámara GIRA hacia
+        // el punto (sin acercarse: el encuadre se mantiene amplio) mientras la
+        // imagen se desenfoca y oscurece; luego se monta el espacio siguiente.
         try {
-          viewerRef.current?.lookAt?.(h.pitch, h.yaw, 42, 620);
+          const v = viewerRef.current;
+          v?.lookAt?.(h.pitch, h.yaw, v?.getHfov?.(), 620);
         } catch {}
         containerRef.current?.classList.add('foco-entrando');
         setTimeout(() => onHotspotClick(h), 560);
@@ -137,9 +144,11 @@ export function PannellumViewer({
         showZoomCtrl: false,
         showFullscreenCtrl: false, // tenemos botón propio
         compass: false,
-        // Arranca más cerrado (68°) y al cargar se abre a 100° → "llegada" cinematográfica.
-        hfov: 68,
-        minHfov: 50,
+        // Encuadre AMPLIO desde el primer instante, como se tomó la foto
+        // (sin zoom de entrada). El acercamiento queda a gusto de la persona:
+        // pellizco en celular, rueda del mouse en PC.
+        hfov: hfovAmplio,
+        minHfov: 30,
         maxHfov: 120,
         // Rota lentamente cuando el usuario no interactúa 2 segundos.
         // El delay corto hace evidente que es 360° apenas carga.
@@ -238,7 +247,7 @@ export function PannellumViewer({
       onReady?.({
         reset: () => {
           try {
-            viewerRef.current?.lookAt?.(0, 0, 100, 600);
+            viewerRef.current?.lookAt?.(0, 0, hfovAmplio, 600);
           } catch {}
         },
         toggleOrientation: () => {
@@ -267,9 +276,8 @@ export function PannellumViewer({
       // Pannellum dispara 'load' cuando termina de procesar la pano.
       viewer.on?.('load', () => {
         if (cancelled) return;
-        // Transición (parte 2, "llegar"): el espacio nuevo arranca algo
-        // cerrado y la cámara se abre suave mientras el velo se desvanece.
-        try { viewer.setHfov?.(100, 1700); } catch {}
+        // Transición (parte 2, "llegar"): el velo desenfocado se desvanece y
+        // el espacio aparece ya amplio (sin animación de zoom).
         setState('ready');
       });
       viewer.on?.('error', () => {
@@ -309,9 +317,7 @@ export function PannellumViewer({
             src={imageUrl}
             alt=""
             aria-hidden="true"
-            className={`absolute inset-0 h-full w-full object-cover transition-transform duration-[1700ms] ease-out ${
-              state === 'ready' ? 'scale-100' : 'scale-[1.18]'
-            }`}
+            className="absolute inset-0 h-full w-full object-cover"
             style={{ filter: 'blur(18px) brightness(0.7) saturate(1.1)' }}
             draggable={false}
           />
@@ -345,14 +351,13 @@ export function PannellumViewer({
           display: none !important;
         }
 
-        /* Transición entre espacios (parte 1): al tocar un aro, la vista se
-           acerca, se desenfoca y oscurece levemente antes del cambio. */
+        /* Transición entre espacios (parte 1): al tocar un aro, la vista gira
+           hacia él y se desenfoca/oscurece levemente antes del cambio
+           (sin acercamiento: el encuadre siempre amplio). */
         .foco-pano-cursor {
-          transition: transform 0.62s cubic-bezier(0.4, 0, 0.2, 1), filter 0.62s ease;
-          will-change: transform;
+          transition: filter 0.62s ease;
         }
         .foco-pano-cursor.foco-entrando {
-          transform: scale(1.07);
           filter: blur(6px) brightness(0.72);
         }
         /* Línea dorada de carga (en lugar del círculo girando) */
@@ -360,7 +365,7 @@ export function PannellumViewer({
         @keyframes focoCarga { 0% { left: -35%; } 100% { left: 100%; } }
         @media (prefers-reduced-motion: reduce) {
           .foco-pano-cursor { transition: none; }
-          .foco-pano-cursor.foco-entrando { transform: none; filter: brightness(0.6); }
+          .foco-pano-cursor.foco-entrando { filter: brightness(0.6); }
         }
 
         /* ====== Hotspots — acabado "joya" (inmobiliaria de lujo) ======
